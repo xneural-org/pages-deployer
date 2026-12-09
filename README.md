@@ -126,7 +126,7 @@ owns the content directory, with a read-only file system:
 ```yaml
 services:
   pages-deployer:
-    image: ghcr.io/xneural-org/pages-deployer:1
+    image: ghcr.io/xneural-org/pages-deployer:0.1.0
     user: "999:1000"
     read_only: true
     cap_drop: [ALL]
@@ -150,37 +150,68 @@ The deployer verifies the token itself. Nothing else needs to be routed to it.
 
 ## Deploying from a workflow
 
+The action in this repository uploads a built site:
+
 ```yaml
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # Deploys are published in the order they arrive. Without this, an older commit whose build
+    # takes longer would replace a newer one.
+    concurrency:
+      group: pages
+      cancel-in-progress: true
     permissions:
       contents: read
       # Required to request the OIDC token
       id-token: write
-    env:
-      PAGES_URL: https://pages.example.com
     steps:
       # Build the site into _site/
 
       - name: Deploy
-        run: |
-          token="$(curl -sSf -G -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-            --data-urlencode "audience=${PAGES_URL}" "${ACTIONS_ID_TOKEN_REQUEST_URL}" | jq -r .value)"
-          echo "::add-mask::${token}"
-          tar -C _site -czf "${RUNNER_TEMP}/site.tar.gz" .
-          curl -sS --fail-with-body \
-            -H "Authorization: Bearer ${token}" \
-            -H "Content-Type: application/gzip" \
-            --data-binary "@${RUNNER_TEMP}/site.tar.gz" \
-            "${PAGES_URL}/_deploy"
+        id: deploy
+        uses: xneural-org/pages-deployer@v0.1.0
+        with:
+          url: https://pages.example.com
+          directory: _site
+          exclude: |
+            *.map
+            drafts
+
+      - name: Show the URL
+        env:
+          SITE_URL: ${{ steps.deploy.outputs.url }}
+        run: echo "Published at ${SITE_URL}"
 ```
+
+Pin the action to the commit SHA of a release, like other third-party actions.
+
+| Input | Default | Description |
+|---|---|---|
+| `url` | required | Base URL of the deployer. The site is uploaded to `<url>/_deploy`. Must be `https`, except for a deployer on the runner itself (`127.0.0.1`, `localhost`, `[::1]`). |
+| `directory` | required | Directory that holds the built site. Its contents become the root of the site. |
+| `exclude` | | Paths to leave out, one per line, as GNU tar `--exclude` patterns: `*.map` leaves out every source map, `drafts` every file or directory named `drafts`. `.git` is always left out. |
+| `audience` | `url` | Audience of the OIDC token, the deployer's `-audience` |
+| `connect-timeout-seconds` | `10` | Seconds to wait for a connection to GitHub's token endpoint and to the deployer |
+| `upload-timeout-seconds` | `600` | Seconds the upload may take, including the time the deployer needs to publish the site. The deployer gives up on an upload after 15 minutes. |
+
+| Output | Description |
+|---|---|
+| `url` | URL of the published site, empty if the deployer has no `-public-url` |
+| `release` | ID of the published release |
+| `repository` | Repository the site was published for, as `<owner>/<repo>` |
+
+The action needs a Linux runner with GNU tar, curl and jq, as GitHub's Ubuntu runners have. It
+stores hard links as regular files, and fails before uploading if the site contains symlinks:
+they could point outside the directory, and the deployer rejects them. Each run requests a new
+token, because a token deploys once, so rerunning a failed job retries the deploy.
 
 ## Development
 
 ```sh
 go test -race ./...
 golangci-lint run
+shellcheck action.sh
 ```
 
 The module has no dependencies outside the Go standard library.

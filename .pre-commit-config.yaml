@@ -11,6 +11,11 @@ repos:
       - id: end-of-file-fixer
       - id: check-added-large-files
       - id: check-yaml
+  # The package brings its own shellcheck binary
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1-1
+    hooks:
+      - id: shellcheck
   - repo: https://github.com/golangci/golangci-lint
     rev: v2.16.0
     hooks:

@@ -29,5 +29,128 @@ jobs:
         with:
           version: v2.16.0
 
+      # shellcheck is part of the runner image
+      - name: Lint the action script
+        run: shellcheck action.sh
+
       - name: Test
         run: go test -race ./...
+
+  action:
+    name: Action
+    runs-on: ubuntu-latest
+    # Pull requests from forks get no OIDC token.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      # The action deploys with the job's OIDC token
+      id-token: write
+    env:
+      DEPLOYER_URL: http://127.0.0.1:8080
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Start the deployer
+        env:
+          OWNER_ID: ${{ github.repository_owner_id }}
+        run: |
+          go build -o "${RUNNER_TEMP}/pages-deployer" .
+          mkdir "${RUNNER_TEMP}/pages"
+          "${RUNNER_TEMP}/pages-deployer" -root "${RUNNER_TEMP}/pages" \
+            -audience "${DEPLOYER_URL}" -public-url "${DEPLOYER_URL}" \
+            -allowed-owner-id "${OWNER_ID}" -allowed-event push,pull_request \
+            >"${RUNNER_TEMP}/deployer.log" 2>&1 &
+          curl --silent --show-error --fail --retry 10 --retry-connrefused --retry-delay 1 \
+            "${DEPLOYER_URL}/healthz"
+
+      - name: Create the test sites
+        run: |
+          site="${RUNNER_TEMP}/site"
+          mkdir -p "${site}/assets" "${site}/drafts"
+          echo "<h1>test</h1>" >"${site}/index.html"
+          echo "app" >"${site}/assets/app.js"
+          echo "map" >"${site}/assets/app.js.map"
+          echo "draft" >"${site}/drafts/post.html"
+          mkdir "${RUNNER_TEMP}/symlink-site"
+          echo "<h1>test</h1>" >"${RUNNER_TEMP}/symlink-site/index.html"
+          ln -s /etc/hostname "${RUNNER_TEMP}/symlink-site/hostname"
+          # The deployer accepts only tokens issued more than a minute after it started. The rest
+          # allows for the runner's clock and GitHub's token issuer to differ.
+          sleep 75
+
+      - name: Deploy
+        id: deploy
+        uses: ./
+        with:
+          url: ${{ env.DEPLOYER_URL }}
+          directory: ${{ runner.temp }}/site
+          exclude: |
+            *.map
+            drafts
+
+      - name: Check the published site
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+          REPOSITORY: ${{ steps.deploy.outputs.repository }}
+          RELEASE: ${{ steps.deploy.outputs.release }}
+        run: |
+          site="${RUNNER_TEMP}/pages/${GITHUB_REPOSITORY}"
+          test "$(cat "${site}/index.html")" = "<h1>test</h1>"
+          test -f "${site}/assets/app.js"
+          test ! -e "${site}/assets/app.js.map"
+          test ! -e "${site}/drafts"
+          test "${REPOSITORY}" = "${GITHUB_REPOSITORY}"
+          test "${URL}" = "${DEPLOYER_URL}/${GITHUB_REPOSITORY}/"
+          test "$(readlink "${site}")" = "../.releases/${GITHUB_REPOSITORY}/${RELEASE}"
+
+      - name: Deploy a site with a symlink
+        id: symlink
+        continue-on-error: true
+        uses: ./
+        with:
+          url: ${{ env.DEPLOYER_URL }}
+          directory: ${{ runner.temp }}/symlink-site
+
+      - name: Check that the symlink was refused
+        env:
+          OUTCOME: ${{ steps.symlink.outcome }}
+          RELEASE: ${{ steps.deploy.outputs.release }}
+        run: |
+          test "${OUTCOME}" = failure
+          # The first site is still published.
+          site="${RUNNER_TEMP}/pages/${GITHUB_REPOSITORY}"
+          test "$(readlink "${site}")" = "../.releases/${GITHUB_REPOSITORY}/${RELEASE}"
+
+      # The same site without the symlink deploys, so the symlink was the only reason the deploy
+      # above failed.
+      - name: Deploy the site without its symlink
+        id: without-symlink
+        uses: ./
+        with:
+          url: ${{ env.DEPLOYER_URL }}
+          directory: ${{ runner.temp }}/symlink-site
+          exclude: hostname
+
+      - name: Check the site without its symlink
+        env:
+          FIRST_RELEASE: ${{ steps.deploy.outputs.release }}
+          RELEASE: ${{ steps.without-symlink.outputs.release }}
+        run: |
+          site="${RUNNER_TEMP}/pages/${GITHUB_REPOSITORY}"
+          test "${RELEASE}" != "${FIRST_RELEASE}"
+          test "$(readlink "${site}")" = "../.releases/${GITHUB_REPOSITORY}/${RELEASE}"
+          test "$(cat "${site}/index.html")" = "<h1>test</h1>"
+          test ! -e "${site}/hostname"
+          test ! -e "${site}/assets"
+
+      - name: Show the deployer log
+        if: always()
+        run: cat "${RUNNER_TEMP}/deployer.log"
