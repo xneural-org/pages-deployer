@@ -77,7 +77,8 @@ Look up the ID of an organization with `gh api orgs/<org> --jq .id`, or of a use
 
 The image is published as `ghcr.io/xneural-org/pages-deployer` for `linux/amd64` and
 `linux/arm64`. Releases are tagged `1.2.3`, `1.2` and `1`. Builds of `main` are tagged `main` and
-`sha-<commit>`. Pin a version or digest in production.
+`sha-<commit>`. Images of `main` are removed 7 days after they are built, except the one currently
+tagged `main`. Pin a version, or the digest of a version, in production.
 
 The image runs as the unprivileged user `65532` by default. Run the container as the user that
 owns the content directory, with a read-only file system:
