@@ -12,7 +12,7 @@ permissions: {}
 jobs:
   image:
     name: Build and push the image
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
