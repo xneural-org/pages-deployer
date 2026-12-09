@@ -1,0 +1,69 @@
+---
+name: Deploy to pages-deployer
+description: >-
+  Publish a built static site to a pages-deployer, authenticated with the workflow's GitHub Actions
+  OIDC token.
+author: xneural-org
+
+inputs:
+  url:
+    description: >-
+      Base URL of the pages-deployer, e.g. https://pages.example.com. The site is uploaded to
+      <url>/_deploy. Must be https, except for a deployer on the runner itself.
+    required: true
+  directory:
+    description: Directory that holds the built site. Its contents become the root of the site.
+    required: true
+  exclude:
+    description: >-
+      Paths to leave out of the upload, one per line. Each is a GNU tar --exclude pattern matched
+      against the paths below the directory: `*.map` leaves out every source map, `drafts` every file
+      or directory named drafts. .git is always left out.
+    required: false
+    default: ""
+  audience:
+    description: >-
+      Audience of the OIDC token, the deployer's -audience flag. Defaults to the url.
+    required: false
+    default: ""
+  connect-timeout-seconds:
+    description: Seconds to wait for a connection to GitHub's token endpoint and to the deployer.
+    required: false
+    default: "10"
+  upload-timeout-seconds:
+    description: >-
+      Seconds the upload may take, including the time the deployer needs to publish the site. The
+      deployer itself gives up on an upload after 15 minutes.
+    required: false
+    default: "600"
+
+outputs:
+  url:
+    description: URL of the published site. Empty if the deployer has no -public-url.
+    value: ${{ steps.deploy.outputs.url }}
+  release:
+    description: ID of the published release.
+    value: ${{ steps.deploy.outputs.release }}
+  repository:
+    description: Repository the site was published for, as <owner>/<repo>.
+    value: ${{ steps.deploy.outputs.repository }}
+
+runs:
+  using: composite
+  steps:
+    - name: Deploy
+      id: deploy
+      shell: bash
+      # Inputs reach the script through the environment, so they are never parsed as shell code.
+      env:
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_DIRECTORY: ${{ inputs.directory }}
+        INPUT_EXCLUDE: ${{ inputs.exclude }}
+        INPUT_AUDIENCE: ${{ inputs.audience }}
+        INPUT_CONNECT_TIMEOUT_SECONDS: ${{ inputs.connect-timeout-seconds }}
+        INPUT_UPLOAD_TIMEOUT_SECONDS: ${{ inputs.upload-timeout-seconds }}
+      run: '"${GITHUB_ACTION_PATH}/action.sh"'
+
+branding:
+  icon: upload-cloud
+  color: blue

@@ -1,0 +1,43 @@
+---
+name: Cleanup
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Only log what would be deleted
+        type: boolean
+        default: true
+
+permissions: {}
+
+# The cleanup action is not safe to run twice in parallel against the same package.
+concurrency:
+  group: cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Delete old images
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      # Exclusion and deletion apply to whole images: platform manifests, buildx attestations and
+      # the provenance attestation (sha256-<digest> tag) follow the image they belong to.
+      # Release tags (1, 1.2, 1.2.3, 1.2.3-rc.1) and the image tagged main are always kept.
+      # sha-<commit> images and untagged versions are deleted after 7 days. Attestations whose
+      # image no longer exists are deleted regardless of age.
+      - name: Delete old images
+        uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+        with:
+          use-regex: true
+          exclude-tags: '^(main|\d+|\d+\.\d+|\d+\.\d+\.\d+|\d+\.\d+\.\d+-[0-9A-Za-z.-]+)$'
+          delete-tags: '^sha-[0-9a-f]{40}$'
+          delete-untagged: true
+          delete-orphaned-images: true
+          older-than: 7 days
+          # Scheduled runs delete. Manual runs default to a dry run.
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
