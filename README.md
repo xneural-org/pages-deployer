@@ -79,7 +79,8 @@ The image is published as `ghcr.io/xneural-org/pages-deployer` for `linux/amd64`
 `linux/arm64`. Releases are tagged `1.2.3`, `1.2` and `1`. Builds of `main` are tagged `main` and
 `sha-<commit>`. Pin a version or digest in production.
 
-Run the container as the user that owns the content directory, with a read-only file system:
+The image runs as the unprivileged user `65532` by default. Run the container as the user that
+owns the content directory, with a read-only file system:
 
 ```yaml
 services:
