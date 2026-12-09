@@ -1,0 +1,26 @@
+version: "2"
+
+linters:
+  # On top of the default set (errcheck, govet, ineffassign, staticcheck, unused)
+  enable:
+    - bodyclose
+    - errorlint
+    - gocritic
+    - gosec
+    - misspell
+    - modernize
+    - noctx
+    - perfsprint
+    - revive
+    - unparam
+    - usestdlibvars
+
+  exclusions:
+    rules:
+      # The tests read back files they created themselves in temporary directories
+      - path: _test\.go
+        linters: [gosec]
+
+formatters:
+  enable:
+    - gofmt

@@ -1,0 +1,20 @@
+# See https://pre-commit.com for more information
+repos:
+  - repo: meta
+    hooks:
+      - id: check-useless-excludes
+      - id: check-hooks-apply
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-added-large-files
+      - id: check-yaml
+  - repo: https://github.com/golangci/golangci-lint
+    rev: v2.16.0
+    hooks:
+      # Lints the whole module, not only changed lines: it is small, and linters like unused need
+      # all files.
+      - id: golangci-lint-full
+      - id: golangci-lint-config-verify
